@@ -377,6 +377,28 @@ describe("CompositeBackend", () => {
     expect(archPaths).not.toContain("/archive/2023/log.txt");
   });
 
+  it("isolates mounted stores whose sibling namespaces share a string prefix", async () => {
+    const { store } = makeConfig();
+    const composite = new CompositeBackend(new StateBackend(), {
+      "/team/": new StoreBackend({ store, namespace: ["org", "team"] }),
+      "/team-2/": new StoreBackend({ store, namespace: ["org", "team-2"] }),
+    });
+    await composite.write("/team/a.txt", "note A");
+    await composite.write("/team-2/b.txt", "note B");
+
+    expect((await composite.read("/team-2/b.txt")).content).toContain("note B");
+    expect((await composite.read("/team/b.txt")).error).toContain("not found");
+
+    const listing = await composite.ls("/team/");
+    const glob = await composite.glob("**/*.txt", "/team/");
+    const grep = await composite.grep("note", "/team/");
+    expect(listing.files).toMatchObject([{ path: "/team/a.txt" }]);
+    expect(glob.files).toMatchObject([{ path: "/team/a.txt" }]);
+    expect(grep.matches).toMatchObject([
+      { path: "/team/a.txt", text: "note A" },
+    ]);
+  });
+
   it("grep should only fan out to routed backends mounted under the search path", async () => {
     const { state, runtime } = makeConfig();
 
